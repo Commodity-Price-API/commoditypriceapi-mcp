@@ -35,6 +35,21 @@ const metadataParam = z
     "Whether to include the 'metadata' map (per-symbol unit and quote currency) in the response. Defaults to true. Set false to omit it and get a smaller payload."
   );
 
+const INTRADAY_INTERVALS = [
+  "1m",
+  "5m",
+  "10m",
+  "15m",
+  "30m",
+  "45m",
+  "1h",
+  "2h",
+  "4h",
+  "8h",
+  "12h",
+  "1d",
+] as const;
+
 /** v3 only honours an explicit `metadata=false`; anything else is the default (true). */
 function metadataFlag(metadata: boolean | undefined): string | undefined {
   return metadata === false ? "false" : undefined;
@@ -90,15 +105,23 @@ function errorResult(err: unknown) {
 
 function guidanceFor(code: number, errorType: string): string {
   switch (code) {
+    case 400:
+      return "The request was rejected as invalid. The message above names the parameter to fix (e.g. an unsupported intraday interval for this symbol, a startTime off the interval's marks, or a future date).";
     case 401:
       return "Check that COMMODITYPRICEAPI_KEY is set correctly in your MCP client config.";
     case 402:
-      return "Your trial or subscription doesn't cover this request. Check your plan on the CommodityPriceAPI dashboard.";
+      return "Your trial or subscription doesn't cover this request (e.g. get_intraday_rates needs the Advanced or Enterprise plan). Check your plan on the CommodityPriceAPI dashboard.";
     case 403:
       return "You've hit your API key's usage limit. Upgrade your plan or wait for the quota to reset.";
     case 404:
       if (errorType === "SYMBOL_NOT_FOUND") {
         return "None of the requested symbols are valid. Check the 'unresolved' map above for suggested symbols, or call list_symbols to see all valid commodity symbols.";
+      }
+      if (errorType === "DATA_NOT_FOUND") {
+        return "The symbol is valid but has no data for the requested date, range or intraday window. Try another date or window.";
+      }
+      if (errorType === "USER_NOT_FOUND") {
+        return "The API key in COMMODITYPRICEAPI_KEY is not valid. Copy it again from your CommodityPriceAPI dashboard.";
       }
       return "The requested resource was not found.";
     case 429:
@@ -111,7 +134,7 @@ function guidanceFor(code: number, errorType: string): string {
 export function createServer(): McpServer {
   const server = new McpServer({
     name: "commoditypriceapi-mcp",
-    version: "1.2.3",
+    version: "1.3.0",
   });
 
   server.registerTool(
@@ -237,6 +260,55 @@ export function createServer(): McpServer {
         const data = await callCommodityApi("/rates/latest/xag", {
           quote,
           include,
+          metadata: metadataFlag(metadata),
+        });
+        return textResult(data);
+      } catch (err) {
+        return errorResult(err);
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_intraday_rates",
+    {
+      title: "Get intraday commodity rates",
+      description:
+        "Returns the rates of ONE commodity symbol through a single UTC day at a chosen interval (1m to 1d). Each point is the rate recorded at that exact mark (e.g. 14:05 = the rate observed at 14:05 UTC), not an OHLC bar; 'rates' is keyed by ISO 8601 UTC timestamp. " +
+        "At most 100 points per call: if 'nextStartTime' in the result is not null, call again with startTime set to it to get the next page (from 15m upward a whole day fits in one call). Marks with no recorded rate are left out, so 'count' can be below 100. " +
+        "Only symbols updated every second, minute or 10 minutes have intraday data (others return 400 BAD_REQUEST); symbols updated every 10 minutes accept only intervals that are multiples of 10 minutes (10m, 30m, 1h, 2h, 4h, 8h, 12h, 1d). " +
+        "Rates are in the symbol's own currency (no quote conversion). Available on the Advanced and Enterprise plans only; other plans get 402.",
+      inputSchema: {
+        symbol: z
+          .string()
+          .describe(
+            "Exactly one commodity symbol, e.g. 'XAU'. Common names with a single match (e.g. GOLD) are auto-resolved and flagged in 'unresolved' with 'resolvedTo'. See list_symbols for valid values."
+          ),
+        interval: z
+          .enum(INTRADAY_INTERVALS)
+          .describe("Spacing between points: 1m, 5m, 10m, 15m, 30m, 45m, 1h, 2h, 4h, 8h, 12h or 1d."),
+        date: z
+          .string()
+          .describe(
+            "The UTC day to read, in YYYY-MM-DD format. Cannot be in the future; for today, points stop at the current UTC minute."
+          ),
+        startTime: z
+          .string()
+          .optional()
+          .describe(
+            "First mark of the window as a 24-hour UTC time in HH:mm. Defaults to 00:00. Must fall on a mark of the interval (14:30 works for 5m or 30m but not 1h; for 1d only 00:00). Pass the previous result's 'nextStartTime' to page through the day."
+          ),
+        metadata: metadataParam,
+      },
+    },
+    async ({ symbol, interval, date, startTime, metadata }) => {
+      try {
+        // The API names this param `symbols` (plural) even though it takes exactly one.
+        const data = await callCommodityApi("/rates/intraday", {
+          symbols: symbol,
+          interval,
+          date,
+          startTime,
           metadata: metadataFlag(metadata),
         });
         return textResult(data);

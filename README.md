@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/node-%3E%3D18-5FA04E?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![License](https://img.shields.io/badge/license-MIT-16A34A)](https://github.com/Commodity-Price-API/commoditypriceapi-mcp/blob/main/LICENSE)
 
-Official MCP server for [CommodityPriceAPI](https://commoditypriceapi.com). Exposes 8 MCP tools for real-time and historical commodity prices — gold, silver, oil, natural gas, wheat, coffee, and 140+ other commodities. Your AI assistant queries the market in plain English; the MCP server handles the API calls.
+Official MCP server for [CommodityPriceAPI](https://commoditypriceapi.com). Exposes 9 MCP tools for real-time, intraday and historical commodity prices — gold, silver, oil, natural gas, wheat, coffee, and 140+ other commodities. Your AI assistant queries the market in plain English; the MCP server handles the API calls.
 
 Works with Claude Desktop, Claude Code, Cursor, Windsurf, VS Code, Cline, Codex, and any other MCP-compatible client.
 
@@ -213,6 +213,7 @@ Try these after setup:
 |--------|---------------|
 | What's the current gold price? | `get_gold_price` |
 | Get the latest silver and Brent crude prices. | `get_latest_rates` with `symbols=XAG,BRENTOIL-SPOT` |
+| Show gold's hourly price on November 4th, 2026. | `get_intraday_rates` with `interval=1h` |
 | What was the gold price on January 2nd, 2020? | `get_historical_rates` |
 | Show daily gold prices for the first week of August 2026. | `get_time_series` |
 | How much did gold change between January and August 2026? | `get_fluctuation` |
@@ -221,7 +222,7 @@ Try these after setup:
 
 ## Tool Reference
 
-All 8 tools map 1:1 to CommodityPriceAPI v3 endpoints. Tools that take `symbols` accept a comma-separated list (e.g. `XAU,XAG,XPT,BRENTOIL-SPOT`). Use `list_symbols` to look up valid symbols — there are 245 across Metals, Energy, Agriculture, and more.
+All 9 tools map 1:1 to CommodityPriceAPI v3 endpoints. Tools that take `symbols` accept a comma-separated list; `get_intraday_rates` takes a single `symbol` (e.g. `XAU,XAG,XPT,BRENTOIL-SPOT`). Use `list_symbols` to look up valid symbols — there are 245 across Metals, Energy, Agriculture, and more.
 
 Precious metals use ISO 4217 codes: `XAU` (gold), `XAG` (silver), `XPT` (platinum), `XPD` (palladium). Copper is `XCU`. The retired codes `PL`, `PA`, and `HG` still work on v3 — they are auto-resolved to the new symbol (see the note below).
 
@@ -235,7 +236,7 @@ Precious metals use ISO 4217 codes: `XAU` (gold), `XAG` (silver), `XPT` (platinu
 | `quote` | No | Target quote currency (e.g. `EUR`). Premium/Plus plans only; omit for each symbol's default currency. |
 | `metadata` | No | `true` (default) or `false`. `false` omits the `metadata` map (per-symbol unit and quote currency) from the response. |
 
-Note on `unresolved`: v3 appends an `unresolved` map, keyed by the symbol you typed, in three cases. The same applies to `get_historical_rates`, `get_time_series`, and `get_fluctuation`.
+Note on `unresolved`: v3 appends an `unresolved` map, keyed by the symbol you typed, in three cases. The same applies to `get_intraday_rates`, `get_historical_rates`, `get_time_series`, and `get_fluctuation`.
 
 | Case | HTTP | What the entry holds |
 |------|------|----------------------|
@@ -262,6 +263,20 @@ Note on `unresolved`: v3 appends an `unresolved` map, keyed by the symbol you ty
 | `quote` | No | Target quote currency. Premium/Plus plans only. |
 | `include` | No | `gram`, `carat`, or `tola` — adds a per-gram, per-carat, or per-tola rate alongside the ounce rate. |
 | `metadata` | No | `true` (default) or `false`. `false` omits the `metadata` map (per-symbol unit and quote currency) from the response. |
+
+### get_intraday_rates
+
+`GET /v3/rates/intraday` — the rates of **one** symbol through a single UTC day at a chosen interval, from one minute to one day. Each point is the rate recorded at that exact mark (`14:05` is the rate observed at 14:05 UTC), not an OHLC bar. **Advanced and Enterprise plans only** — other plans get `402`.
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `symbol` | Yes | Exactly one symbol, e.g. `XAU`. Sent to the API as `symbols`. |
+| `interval` | Yes | `1m`, `5m`, `10m`, `15m`, `30m`, `45m`, `1h`, `2h`, `4h`, `8h`, `12h`, or `1d`. Symbols updated every 10 minutes accept only multiples of 10 minutes (`10m`, `30m`, `1h`, `2h`, `4h`, `8h`, `12h`, `1d`). |
+| `date` | Yes | UTC day, `YYYY-MM-DD`. Not in the future; for today, points stop at the current UTC minute. |
+| `startTime` | No | First mark of the window, `HH:mm` UTC. Default `00:00`. Must fall on a mark of the interval (`14:30` works for `5m` or `30m`, not `1h`; `1d` only allows `00:00`). |
+| `metadata` | No | `true` (default) or `false`. `false` omits the `metadata` map (unit and quote currency) from the response. |
+
+A result holds at most 100 points. When `nextStartTime` is not `null`, call again with `startTime` set to it to get the next page; from `15m` upward a whole day fits in one call. Marks with no recorded rate are left out, so `count` can be below the window size. Only symbols updated every second, minute, or 10 minutes have intraday data — others return `400 BAD_REQUEST`. Rates are in the symbol's own currency; there is no `quote` parameter.
 
 ### get_historical_rates
 
@@ -314,6 +329,12 @@ Note on `unresolved`: v3 appends an `unresolved` map, keyed by the symbol you ty
 - What was the price of wheat on January 2nd, 2026?
 - Compare gold and silver prices over the last 30 days.
 - Show me daily natural gas prices for Q1 2026.
+
+### Intraday
+
+- Show gold's hourly price on November 4th, 2026.
+- Give me silver's 5-minute rates between 14:00 and 16:00 UTC yesterday.
+- When did Brent crude peak during yesterday's session?
 
 ### Price changes
 
@@ -377,6 +398,35 @@ The text answers show what a client might say; exact wording depends on the mode
 }
 ```
 
+### Intraday rates
+
+**Prompt:** Show gold's hourly price on October 14th, 2026, from 18:00 UTC.
+
+**Example answer:** Gold moved between $3,958.84 and $3,967.38 per troy ounce from 18:00 to 23:00 UTC, ending the day at its high of $3,967.38.
+
+```json
+{
+  "success": true,
+  "symbol": "XAU",
+  "date": "2026-10-14",
+  "interval": "1h",
+  "startTime": "18:00",
+  "count": 6,
+  "nextStartTime": null,
+  "rates": {
+    "2026-10-14T18:00:00Z": 3961.27,
+    "2026-10-14T19:00:00Z": 3958.84,
+    "2026-10-14T20:00:00Z": 3963.1,
+    "2026-10-14T21:00:00Z": 3966.45,
+    "2026-10-14T22:00:00Z": 3964.92,
+    "2026-10-14T23:00:00Z": 3967.38
+  },
+  "metadata": {
+    "XAU": { "unit": "T.oz", "quote": "USD" }
+  }
+}
+```
+
 ### Fluctuation
 
 **Prompt:** How much did gold change between January 2nd and August 12th, 2026?
@@ -434,10 +484,11 @@ Tool calls never crash the server. Upstream errors are returned as structured to
 
 | Code | Meaning |
 |------|---------|
+| `400` | Invalid parameter — e.g. an intraday `interval` the symbol doesn't support, a `startTime` off the interval's marks, a future date, or a symbol with no intraday data |
 | `401` | Missing or invalid API key — check `COMMODITYPRICEAPI_KEY` in your client config |
-| `402` | Your trial or subscription doesn't cover this request (e.g. `quote` conversion on a non-Premium plan) |
+| `402` | Your trial or subscription doesn't cover this request (e.g. `quote` conversion on a non-Premium plan, or `get_intraday_rates` below the Advanced plan) |
 | `403` | API key usage limit reached — upgrade or wait for quota reset |
-| `404` | Symbol not found — call `list_symbols` for valid symbols |
+| `404` | Symbol not found — call `list_symbols` for valid symbols. `DATA_NOT_FOUND` means the symbol is valid but has no data for that date or window. |
 | `429` | Rate limited — wait a minute and retry |
 | `499` | Request to the upstream API timed out (see `COMMODITYPRICEAPI_REQUEST_TIMEOUT_MS`) |
 | `502` | Server could not reach the upstream API |
