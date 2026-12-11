@@ -131,16 +131,25 @@ function guidanceFor(code: number, errorType: string): string {
   }
 }
 
+// All tools are plain GET lookups against an external API: they change nothing.
+const READ_ONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+} as const;
+
 export function createServer(): McpServer {
   const server = new McpServer({
     name: "commoditypriceapi-mcp",
-    version: "1.3.0",
+    version: "1.3.2",
   });
 
   server.registerTool(
     "get_usage",
     {
       title: "Get API usage",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns the current plan, quota, and usage for the configured CommodityPriceAPI key.",
       inputSchema: {},
@@ -159,6 +168,7 @@ export function createServer(): McpServer {
     "list_symbols",
     {
       title: "List supported commodity symbols",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns all commodity symbols supported by CommodityPriceAPI, including category, default currency, and unit. Use this to look up a symbol before calling rate tools. Precious metals use ISO 4217 codes (XAU, XAG, XPT, XPD); copper is XCU. " +
         "Dated futures contracts (e.g. WTIOIL-FUT-DEC26, the December 2026 WTI contract) are listed as their own symbols with 'contract', 'deliveryMonth', 'expiresAt' and 'underlying' (the continuous parent such as WTIOIL-FUT); expired contracts are hidden unless includeExpired is set. Pass 'underlying' to list one parent's live months. A contract's latest price comes from get_latest_rates and its daily open/high/low/close (close = the exchange settlement) from get_historical_rates / get_time_series.",
@@ -195,6 +205,7 @@ export function createServer(): McpServer {
     "get_latest_rates",
     {
       title: "Get latest commodity rates",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns the latest rates for one or more commodity symbols (e.g. gold, silver, crude oil). Rates may lag up to 10 minutes depending on plan. Use 'quote' to convert to a specific currency (Premium/Plus plans only). Common names with a single match (e.g. GOLD) are auto-resolved to the real symbol and flagged in 'unresolved' with 'resolvedTo'. Set 'metadata' to false to omit the per-symbol unit/quote map.",
       inputSchema: {
@@ -221,6 +232,7 @@ export function createServer(): McpServer {
     "get_gold_price",
     {
       title: "Get latest gold (XAU) price",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Shortcut for the latest gold (XAU) rate, with bid/ask, without needing to pass a symbols list. Use 'include' to add a per-gram, per-tola, or per-carat breakdown. Set 'metadata' to false to omit the unit/quote map.",
       inputSchema: {
@@ -247,6 +259,7 @@ export function createServer(): McpServer {
     "get_silver_price",
     {
       title: "Get latest silver (XAG) price",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Shortcut for the latest silver (XAG) rate, with bid/ask, without needing to pass a symbols list. Use 'include' to add a per-gram, per-tola, or per-carat breakdown. Set 'metadata' to false to omit the unit/quote map.",
       inputSchema: {
@@ -273,6 +286,7 @@ export function createServer(): McpServer {
     "get_intraday_rates",
     {
       title: "Get intraday commodity rates",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns the rates of ONE commodity symbol through a single UTC day at a chosen interval (1m to 1d). Each point is the rate recorded at that exact mark (e.g. 14:05 = the rate observed at 14:05 UTC), not an OHLC bar; 'rates' is keyed by ISO 8601 UTC timestamp. " +
         "At most 100 points per call: if 'nextStartTime' in the result is not null, call again with startTime set to it to get the next page (from 15m upward a whole day fits in one call). Marks with no recorded rate are left out, so 'count' can be below 100. " +
@@ -322,6 +336,7 @@ export function createServer(): McpServer {
     "get_historical_rates",
     {
       title: "Get historical commodity rates",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns open/high/low/close rates for one or more symbols on a specific past date (available back to 1990-01-01). If no rate exists for that exact date, the API returns the nearest available date.",
       inputSchema: {
@@ -343,6 +358,7 @@ export function createServer(): McpServer {
     "get_time_series",
     {
       title: "Get commodity time series",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns daily historical rates for one or more symbols between two dates. The date range cannot exceed 1 year.",
       inputSchema: {
@@ -369,6 +385,7 @@ export function createServer(): McpServer {
     "get_fluctuation",
     {
       title: "Get commodity price fluctuation",
+      annotations: READ_ONLY_ANNOTATIONS,
       description:
         "Returns how one or more commodity symbols changed between a start and end date: start rate, end rate, absolute change, and percent change.",
       inputSchema: {
